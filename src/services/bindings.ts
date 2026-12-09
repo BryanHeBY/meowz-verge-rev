@@ -75,7 +75,7 @@ export const commands = {
       providerName,
     }),
   getAdaptiveGroup: (groupName: string) =>
-    __TAURI_INVOKE<AdaptiveGroupStatus | null>('get_adaptive_group', {
+    __TAURI_INVOKE<AdaptiveGroupStatus_Serialize | null>('get_adaptive_group', {
       groupName,
     }),
   measureAdaptiveProxy: (
@@ -221,11 +221,33 @@ export const commands = {
 }
 
 /* Types */
-export type AdaptiveGroupStatus = {
-  members: AdaptiveMemberStatus[]
+export type AdaptiveGroupStatus =
+  | AdaptiveGroupStatus_Serialize
+  | AdaptiveGroupStatus_Deserialize
+
+export type AdaptiveGroupStatus_Deserialize = {
+  members: AdaptiveMemberStatus_Deserialize[]
 }
 
-export type AdaptiveMemberStatus = {
+export type AdaptiveGroupStatus_Serialize = {
+  members: AdaptiveMemberStatus_Serialize[]
+}
+
+export type AdaptiveMemberStatus =
+  | AdaptiveMemberStatus_Serialize
+  | AdaptiveMemberStatus_Deserialize
+
+export type AdaptiveMemberStatus_Deserialize = {
+  name: string
+  weight?: number | null
+  available: boolean
+  share: number | null
+  udpAvailable: boolean
+  udpShare: number | null
+  cooldownRemainingMs: number
+}
+
+export type AdaptiveMemberStatus_Serialize = {
   name: string
   weight: number | null
   available: boolean
