@@ -1,0 +1,77 @@
+name: MVR Windows x64 installer private handoff
+on:
+  push:
+    branches: ['test/mvr-windows-x64-f654bb95-20261209']
+permissions:
+  contents: read
+jobs:
+  windows-x64:
+    if: github.repository == 'BryanHeBY/meowz-verge-rev' && github.ref == 'refs/heads/test/mvr-windows-x64-f654bb95-20261209'
+    runs-on: windows-2025
+    timeout-minutes: 45
+    env:
+      MEOWZ_RELEASE_TAG: v1.4.0
+      MVR_SOURCE_SHA: f654bb951641d78879efdca24f6d185303e73893
+      MVR_PACKAGE_RECIPIENT: 'MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAxFOMwWNpOaQg7L6sRHVoeAWPu1VHsQPbgqYJZIsZ1Lt1W7LvX8VxqOE4kLBWb7KpFS6j9f4mOcmm8MZ3lvSt4LVT17gKp702pEndGmlzKe2iZ17SjDQp5r1BkxhAdcEMf6PxhoFh5ROHQ1M2zYpThOnk8J5iQorq7VG/jsaCzd5QEG3RvXl/xi0PAHOLUp2A0cZo0f1wxknYVY6h6HU1mfEi0cfB0VtqEgHkUP5hd4kvaMZMW2kRiPsRgRdzTHnAuHhe4idvlgoAip7vpQmEzTtWk5YDF1ESQGevlAX9J7xyDv6B/6Cq1eDr96ZHDi5tW9LAcqLjklvtj5FnSCdNElSSmtAFAQXGFbEvP9fB5weF5AagXuXIV1CSR2PkmZbAXf6S83SzfYSgehL3hiUXT1GKfuvplFhNnH9LUsCnGX1Go3TbOi0aJKoHb9nTAticsSa05mUVsow4c7e0HA9svvDtC35nBsSnlqLeGjtm3dCj88xE0Wm/XE6Sf8k2NemtAgMBAAE='
+      CARGO_INCREMENTAL: '0'
+      HUSKY: '0'
+      NODE_OPTIONS: --max-old-space-size=4096
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+          submodules: recursive
+      - name: Verify exact application source
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if ((git rev-parse HEAD^) -cne $env:MVR_SOURCE_SHA) { throw 'Unexpected source parent' }
+          $changes = @(git diff --name-only HEAD^ HEAD)
+          if ($changes.Count -ne 2 -or @($changes | Where-Object { $_ -notin '.github/workflows/mvr-windows-x64-manual.yml','.github/ci/mvr-seal-windows.mjs' }).Count -ne 0) {
+            throw 'The validation commit must not change application source'
+          }
+      - uses: pnpm/action-setup@v6
+        with:
+          run_install: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '26.14.0'
+          cache: pnpm
+      - name: Prepare MSVC x64 Rust toolchain
+        shell: pwsh
+        run: |
+          rustup target add x86_64-pc-windows-msvc
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - uses: Swatinem/rust-cache@v2
+        with:
+          save-if: 'false'
+          prefix-key: v1-rust
+          shared-key: rust-shared-stable-windows-latest-x86_64-pc-windows-msvc
+          workspaces: . -> target
+      - name: Build the Windows x64 NSIS installer locally on the runner
+        shell: pwsh
+        run: |
+          pnpm install --frozen-lockfile
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          pnpm run tauri build --target x86_64-pc-windows-msvc --bundles nsis --config src-tauri/tauri.windows-native-tun.conf.json
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Verify installer contents without running it and seal the handoff
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $set = @(Get-ChildItem -LiteralPath 'target/x86_64-pc-windows-msvc/release/bundle/nsis' -Filter '*.exe' -File)
+          if ($set.Count -ne 1) { throw "Expected one NSIS installer, found $($set.Count)" }
+          $unpacked = Join-Path $env:RUNNER_TEMP 'mvr-x64-unpacked'
+          New-Item -ItemType Directory $unpacked | Out-Null
+          & 7z x -y "-o$unpacked" $set[0].FullName | Out-Null
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $env:MVR_INSPECTED_SIGNATURE = [string](Get-AuthenticodeSignature -LiteralPath $set[0].FullName).Status
+          node .github/ci/mvr-seal-windows.mjs $set[0].FullName $unpacked
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - uses: actions/upload-artifact@v7
+        with:
+          name: mvr-windows-x64-f654bb95-sealed
+          path: ${{ runner.temp }}/mvr-x64-sealed/
+          retention-days: 3
+          if-no-files-found: error
