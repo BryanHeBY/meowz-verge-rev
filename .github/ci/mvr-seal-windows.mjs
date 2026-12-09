@@ -22,19 +22,33 @@ function assertX64(bytes) {
     throw new Error('Installed component is not x64')
   }
 }
-const app = readFileSync(find(unpacked, (n) => n.toLowerCase() === 'meowz-verge-rev.exe'))
-const core = readFileSync(find(unpacked, (n) => /^verge-meow(?:-x86_64-pc-windows-msvc)?\.exe$/i.test(n)))
-const receipt = JSON.parse(readFileSync(find(unpacked, (n) => n === 'meowz-release.json'), 'utf8'))
-assertX64(app)
-assertX64(core)
-if (receipt.target !== 'x86_64-pc-windows-msvc' || receipt.tag !== 'v1.4.0' || receipt.coreSha256 !== sha(core)) {
-  throw new Error('The extracted packaged core does not match the verified release receipt')
+const stageRoot = process.cwd()
+const appName = 'meow-verge-rev.exe'
+const builtApp = readFileSync(join(stageRoot, 'target', 'x86_64-pc-windows-msvc', 'release', appName))
+const pinnedCore = readFileSync(join(stageRoot, 'src-tauri', 'sidecar', 'verge-meow-x86_64-pc-windows-msvc.exe'))
+const pinnedReceipt = JSON.parse(readFileSync(join(stageRoot, 'src-tauri', 'resources', 'meowz-release.json'), 'utf8'))
+assertX64(builtApp)
+assertX64(pinnedCore)
+if (pinnedReceipt.target !== 'x86_64-pc-windows-msvc' || pinnedReceipt.tag !== 'v1.4.0' || pinnedReceipt.coreSha256 !== sha(pinnedCore)) {
+  throw new Error('The staged core does not match its pinned release receipt')
+}
+const verification = unpacked === '-' ? 'staged' : 'archive'
+if (verification === 'archive') {
+  const app = readFileSync(find(unpacked, (n) => n.toLowerCase() === appName))
+  const core = readFileSync(find(unpacked, (n) => /^verge-meow(?:-x86_64-pc-windows-msvc)?\.exe$/i.test(n)))
+  const receipt = JSON.parse(readFileSync(find(unpacked, (n) => n === 'meowz-release.json'), 'utf8'))
+  assertX64(app)
+  assertX64(core)
+  if (sha(app) !== sha(builtApp) || sha(core) !== sha(pinnedCore) || receipt.coreSha256 !== sha(core) ||
+      receipt.target !== pinnedReceipt.target || receipt.tag !== pinnedReceipt.tag) {
+    throw new Error('Contents of installer differ from the staged x64 application or pinned MeowZ core')
+  }
 }
 const exe = readFileSync(installer)
 if (exe.subarray(0, 2).toString() !== 'MZ' || exe.length < 1048576 || exe.length > 157286400) throw new Error('Invalid installer')
 const meta = {
-  version: 1, file: basename(installer), target: receipt.target, source: process.env.MVR_SOURCE_SHA,
-  coreTag: receipt.tag, appSha256: sha(app), coreSha256: sha(core), sha256: sha(exe),
+  version: 1, file: basename(installer), target: pinnedReceipt.target, source: process.env.MVR_SOURCE_SHA,
+  coreTag: pinnedReceipt.tag, appSha256: sha(builtApp), coreSha256: sha(pinnedCore), verification, sha256: sha(exe),
   size: exe.length, authenticode: process.env.MVR_INSPECTED_SIGNATURE,
 }
 const k = randomBytes(32)

@@ -19,15 +19,16 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          fetch-depth: 2
+          fetch-depth: 3
           persist-credentials: false
           submodules: recursive
       - name: Verify exact application source
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          if ((git rev-parse HEAD^) -cne $env:MVR_SOURCE_SHA) { throw 'Unexpected source parent' }
-          $changes = @(git diff --name-only HEAD^ HEAD)
+          git merge-base --is-ancestor $env:MVR_SOURCE_SHA HEAD
+          if ($LASTEXITCODE -ne 0) { throw 'Expected source base is not an ancestor' }
+          $changes = @(git diff --name-only $env:MVR_SOURCE_SHA HEAD)
           if ($changes.Count -ne 2 -or @($changes | Where-Object { $_ -notin '.github/workflows/mvr-windows-x64-manual.yml','.github/ci/mvr-seal-windows.mjs' }).Count -ne 0) {
             throw 'The validation commit must not change application source'
           }
@@ -45,11 +46,13 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - uses: Swatinem/rust-cache@v2
         with:
-          save-if: 'false'
+          save-if: 'true'
+          cache-on-failure: 'true'
           prefix-key: v1-rust
           shared-key: rust-shared-stable-windows-latest-x86_64-pc-windows-msvc
           workspaces: . -> target
       - name: Build the Windows x64 NSIS installer locally on the runner
+        id: bundle_x64
         shell: pwsh
         run: |
           pnpm install --frozen-lockfile
@@ -62,14 +65,17 @@ jobs:
           $ErrorActionPreference = 'Stop'
           $set = @(Get-ChildItem -LiteralPath 'target/x86_64-pc-windows-msvc/release/bundle/nsis' -Filter '*.exe' -File)
           if ($set.Count -ne 1) { throw "Expected one NSIS installer, found $($set.Count)" }
+          $env:MVR_INSPECTED_SIGNATURE = [string](Get-AuthenticodeSignature -LiteralPath $set[0].FullName).Status
+          node .github/ci/mvr-seal-windows.mjs $set[0].FullName '-'
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $unpacked = Join-Path $env:RUNNER_TEMP 'mvr-x64-unpacked'
           New-Item -ItemType Directory $unpacked | Out-Null
           & 7z x -y "-o$unpacked" $set[0].FullName | Out-Null
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          $env:MVR_INSPECTED_SIGNATURE = [string](Get-AuthenticodeSignature -LiteralPath $set[0].FullName).Status
           node .github/ci/mvr-seal-windows.mjs $set[0].FullName $unpacked
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - uses: actions/upload-artifact@v7
+        if: always() && steps.bundle_x64.outcome == 'success'
         with:
           name: mvr-windows-x64-f654bb95-sealed
           path: ${{ runner.temp }}/mvr-x64-sealed/
