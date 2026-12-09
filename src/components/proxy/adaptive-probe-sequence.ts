@@ -5,7 +5,7 @@ export type ProbeDirection = 'download' | 'upload'
 export type ProbeTargets = Record<ProbeDirection, string>
 export type ProbeStep = { direction: ProbeDirection; url: string }
 export type GroupProbeStep = ProbeStep & { member: string }
-export type MemberProbeStates = Partial<Record<ProbeDirection, ProbeState>>
+type MemberProbeStates = Partial<Record<ProbeDirection, ProbeState>>
 export type GroupProbeStates = ReadonlyMap<string, MemberProbeStates>
 export type ProbeState =
   | { kind: 'pending' | 'running' | 'failed' | 'cancelled' | 'skipped' }
@@ -15,7 +15,7 @@ export const probeDirections: readonly ProbeDirection[] = ['download', 'upload']
 
 // Sample size matches the core's 1 MiB limit. An override is never copied
 // between directions; clearing a field restores only its own default.
-export const defaultProbeSite = 'https://speed.cloudflare.com'
+const defaultProbeSite = 'https://speed.cloudflare.com'
 export const defaultProbeTargets: ProbeTargets = {
   download: `${defaultProbeSite}/__down?bytes=1048576`,
   upload: `${defaultProbeSite}/__up`,
