@@ -25,6 +25,7 @@ import { useTranslation } from 'react-i18next'
 import { useProxiesData } from '@/providers/app-data-context'
 import { updateProxyChainConfigInRuntime } from '@/services/cmds'
 import { mutate } from '@/services/mutate'
+import { isLoadBalanceType } from '@/types/adaptive-proxy'
 import {
   isInteractableMember,
   type ProxyGroupView,
@@ -441,8 +442,13 @@ export function ProxyGroupsChain(props: ProxyGroupsChainProps) {
   }, [])
 
   const handleChangeProxy = useCallback(
-    (_group: ProxyGroupView, member: ResolvedProxyMember) => {
-      if (!isInteractableMember(member) || member.kind !== 'node') return
+    (group: ProxyGroupView, member: ResolvedProxyMember) => {
+      if (
+        isLoadBalanceType(group.type) ||
+        !isInteractableMember(member) ||
+        member.kind !== 'node'
+      )
+        return
       const { node } = member
       setProxyChain((prev) => {
         const current = proxyView

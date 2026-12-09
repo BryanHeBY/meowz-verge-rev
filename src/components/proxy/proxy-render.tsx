@@ -18,14 +18,17 @@ import { useTranslation } from 'react-i18next'
 
 import { useIconCache } from '@/hooks/use-icon-cache'
 import { useVerge } from '@/hooks/use-verge'
-import { useThemeMode } from '@/services/states'
+import { useAdaptiveGroup } from '@/services/adaptive-proxy'
+import { isLoadBalanceType } from '@/types/adaptive-proxy'
 import type { ResolvedProxyMember } from '@/types/proxy-view'
 
+import { AdaptiveGroupProbeControl } from './adaptive-proxy-controls'
 import { ProxyGroupHeaderBlock } from './proxy-group-header-block'
 import { ProxyGroupTools } from './proxy-group-tools'
 import { ProxyHead } from './proxy-head'
 import { ProxyItem } from './proxy-item'
 import { ProxyItemMini } from './proxy-item-mini'
+import { isAdaptiveShareSort } from './use-filter-sort'
 import type { HeadState } from './use-head-state'
 import type { IRenderItem } from './use-render-list'
 
@@ -54,13 +57,21 @@ const ProxyGroupHeader = (props: RenderProps) => {
     onGroupToggle,
   } = props
   const { group, headState } = item
+  const automatic = isLoadBalanceType(group.type)
+  const { data: adaptive } = useAdaptiveGroup(
+    group.name,
+    group.type,
+    Boolean(headState?.open && !isAdaptiveShareSort(headState.sortType)),
+  )
+  const typeLabel = adaptive
+    ? t('proxies.page.adaptive.label')
+    : automatic
+      ? t('proxies.page.adaptive.classic')
+      : group.type
   const { verge } = useVerge()
   const enable_group_icon = verge?.enable_group_icon ?? true
   const toolsOnLeft = verge?.proxy_group_tools_position === 'left'
   const headerId = useId()
-  const mode = useThemeMode()
-  const isDark = mode === 'dark'
-  const itembackgroundcolor = isDark ? '#282A36' : '#ffffff'
   const iconCachePath = useIconCache({
     icon: group.icon,
     cacheKey: group.name.replaceAll(' ', ''),
@@ -118,9 +129,9 @@ const ProxyGroupHeader = (props: RenderProps) => {
                 textOverflow: 'ellipsis',
               }}
             >
-              <StyledTypeBox>{group.type}</StyledTypeBox>
+              <StyledTypeBox>{typeLabel}</StyledTypeBox>
               <StyledSubtitle sx={{ color: 'text.secondary' }}>
-                {group.now}
+                {!automatic && group.now}
               </StyledSubtitle>
             </Box>
           </Box>
@@ -180,6 +191,17 @@ const ProxyGroupHeader = (props: RenderProps) => {
         groupName={group.name}
         headState={headState!}
         onLocation={onLocation}
+        showLocation={!automatic}
+        contrastLatencyLabel={Boolean(adaptive)}
+        throughputControl={
+          adaptive && (
+            <AdaptiveGroupProbeControl
+              group={group.name}
+              members={adaptive.members.map(({ name }) => name)}
+            />
+          )
+        }
+        adaptiveShareSort={Boolean(adaptive)}
         onCheckDelay={onCheckAll}
         onHeadState={onHeadState}
       />
@@ -192,13 +214,14 @@ const ProxyGroupHeader = (props: RenderProps) => {
       <ListItemButton
         dense
         sx={{
+          bgcolor: ({ palette }) =>
+            palette.mode === 'dark' ? '#282A36' : palette.background.paper,
           boxShadow:
             stickyed && headState?.open
               ? '0 4px 8px rgba(0, 0, 0, 0.2) !important'
               : undefined,
         }}
         style={{
-          background: itembackgroundcolor,
           height: '100%',
           borderRadius: '8px',
         }}

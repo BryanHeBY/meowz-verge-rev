@@ -4,7 +4,12 @@ import { useRuntimeConfig } from '@/hooks/use-clash'
 import { useGroupsDelays } from '@/hooks/use-group-delays'
 import { useVerge } from '@/hooks/use-verge'
 import { useAppRefreshers, useProxiesData } from '@/providers/app-data-context'
+import { useAdaptiveSortGroups } from '@/services/adaptive-proxy'
 import { type DelaySnapshot } from '@/services/delay'
+import {
+  isLoadBalanceType,
+  type AdaptiveProxyMember,
+} from '@/types/adaptive-proxy'
 import {
   findCurrentGroupMember,
   resolveMember,
@@ -15,7 +20,11 @@ import {
   type ResolvedProxyMember,
 } from '@/types/proxy-view'
 
-import { filterSort, isDelayFilter } from './use-filter-sort'
+import {
+  filterSort,
+  isAdaptiveShareSort,
+  isDelayFilter,
+} from './use-filter-sort'
 import {
   DEFAULT_STATE,
   useHeadStateNew,
@@ -65,6 +74,7 @@ type GroupCache = {
   /// This group's own delays. Compared by identity so that a test settling in one group
   /// does not throw away every other group's sorted order.
   delays: DelaySnapshot | undefined
+  adaptive: readonly AdaptiveProxyMember[] | undefined
   occurrences: ResolvedMemberOccurrence[] | undefined
   projected: ResolvedMemberOccurrence[] | undefined
   items: IRenderItem[]
@@ -218,6 +228,30 @@ export const useRenderList = (
       .map(({ name }) => name)
   }, [headStates, isChainMode, proxyView, renderGroups, repeatedNameGroups])
   const groupDelays = useGroupsDelays(renderedGroupNames)
+  // Two compact cards at this width leave too little space for a node name
+  // beside its two protocol shares and two separate test controls.
+  const narrowAdaptiveLayout = width < 900 && col > 1
+  const { names: adaptiveCandidates, hasLiveSorting } = useMemo(() => {
+    if (!proxyView || isChainMode) return { names: [], hasLiveSorting: false }
+    let hasLiveSorting = false
+    const names = renderGroups.flatMap((group) => {
+      const state = headStates[group.name] ?? DEFAULT_STATE
+      if (
+        !(state.open || group === proxyView.global) ||
+        group.hidden ||
+        !isLoadBalanceType(group.type)
+      )
+        return []
+      const followsLiveShare = isAdaptiveShareSort(state.sortType)
+      hasLiveSorting ||= followsLiveShare
+      return narrowAdaptiveLayout || followsLiveShare ? [group.name] : []
+    })
+    return { names, hasLiveSorting }
+  }, [headStates, isChainMode, narrowAdaptiveLayout, proxyView, renderGroups])
+  const { data: adaptiveSortGroups } = useAdaptiveSortGroups(
+    adaptiveCandidates,
+    hasLiveSorting,
+  )
 
   const groupCacheRef = useRef<Map<string, GroupCache> | null>(null)
   const cachedViewRef = useRef(proxyView)
@@ -270,14 +304,21 @@ export const useRenderList = (
     const groupItems = renderGroups.map((group) => {
       const isFlat = group === proxyView.global
       const headState = headStates[group.name] || DEFAULT_STATE
+      const adaptiveSnapshot = adaptiveSortGroups?.get(group.name) ?? null
+      const groupCol = narrowAdaptiveLayout && adaptiveSnapshot ? 1 : col
+      const adaptive = isAdaptiveShareSort(headState.sortType)
+        ? adaptiveSnapshot?.members
+        : undefined
+
       const cached = cache.get(group.name)
       if (
         cached &&
         cached.group === group &&
         cached.headState === headState &&
-        cached.col === col &&
+        cached.col === groupCol &&
         cached.latencyTimeout === latencyTimeout &&
-        cached.delays === groupDelays.get(group.name)
+        cached.delays === groupDelays.get(group.name) &&
+        cached.adaptive === adaptive
       ) {
         return cached.items
       }
@@ -304,13 +345,14 @@ export const useRenderList = (
             matchWholeWord: headState.filterMatchWholeWord,
             useRegularExpression: headState.filterUseRegularExpression,
           },
+          adaptive,
         )
         // Repeated names still need new member props while item listeners share a key.
         if (
           !refreshRepeated &&
           cached?.group === group &&
           cached.headState === headState &&
-          cached.col === col &&
+          cached.col === groupCol &&
           cached.projected?.length === projected.length &&
           projected.every(
             (member, index) => member === cached.projected?.[index],
@@ -320,6 +362,7 @@ export const useRenderList = (
             ...cached,
             latencyTimeout,
             delays: groupDelays.get(group.name),
+            adaptive,
           })
           return cached.items
         }
@@ -343,14 +386,14 @@ export const useRenderList = (
         const occurrences = projected
         if (occurrences.length === 0) {
           ret.push({ type: 3, key: `empty-${group.name}`, group, headState })
-        } else if (col > 1) {
+        } else if (groupCol > 1) {
           ret.push(
-            ...groupOccurrences(occurrences, col).map((memberCol) => ({
+            ...groupOccurrences(occurrences, groupCol).map((memberCol) => ({
               type: 4 as const,
               key: `col:${memberKey(group, memberCol[0])}`,
               group,
               headState,
-              col,
+              col: groupCol,
               memberCol,
             })),
           )
@@ -370,9 +413,10 @@ export const useRenderList = (
       cache.set(group.name, {
         group,
         headState,
-        col,
+        col: groupCol,
         latencyTimeout: latencyTimeout!,
         delays: groupDelays.get(group.name),
+        adaptive,
         occurrences: resolved,
         projected,
         items: ret,
@@ -403,6 +447,7 @@ export const useRenderList = (
     prevListRef.current = filtered
     return filtered
   }, [
+    adaptiveSortGroups,
     chainOccurrences,
     col,
     groupDelays,
@@ -410,6 +455,7 @@ export const useRenderList = (
     isChainMode,
     latencyTimeout,
     mode,
+    narrowAdaptiveLayout,
     proxyView,
     renderGroups,
     repeatedNameGroups,

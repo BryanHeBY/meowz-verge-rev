@@ -9,9 +9,16 @@ import VisibilityOffRounded from '@mui/icons-material/VisibilityOffRounded'
 import VisibilityRounded from '@mui/icons-material/VisibilityRounded'
 import WifiTetheringOffRounded from '@mui/icons-material/WifiTetheringOffRounded'
 import WifiTetheringRounded from '@mui/icons-material/WifiTetheringRounded'
-import { Box, IconButton, type SxProps, TextField } from '@mui/material'
+import {
+  Box,
+  IconButton,
+  Menu,
+  MenuItem,
+  type SxProps,
+  TextField,
+} from '@mui/material'
 import { useDebounceFn } from 'ahooks'
-import { memo, useEffect, useRef } from 'react'
+import { memo, type ReactNode, useEffect, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 import { useTranslation } from 'react-i18next'
 
@@ -31,6 +38,10 @@ interface Props {
   url?: string
   groupName: string
   headState: HeadState
+  showLocation?: boolean
+  throughputControl?: ReactNode
+  contrastLatencyLabel?: boolean
+  adaptiveShareSort?: boolean
   onLocation: (groupName: string) => void
   onCheckDelay: (groupName: string) => void
   onHeadState: (groupName: string, val: Partial<HeadState>) => void
@@ -46,6 +57,10 @@ export const ProxyGroupTools = memo(function ProxyGroupTools(props: Props) {
     onCheckDelay,
     onHeadState,
     onLocation,
+    showLocation = true,
+    contrastLatencyLabel = false,
+    throughputControl,
+    adaptiveShareSort = false,
   } = props
 
   const {
@@ -60,6 +75,23 @@ export const ProxyGroupTools = memo(function ProxyGroupTools(props: Props) {
   } = headState
 
   const { t } = useTranslation()
+  const latencyLabel = contrastLatencyLabel
+    ? t('proxies.page.adaptive.quickLatency')
+    : t('proxies.page.tooltips.delayCheck')
+
+  const [sortAnchor, setSortAnchor] = useState<HTMLElement | null>(null)
+  const activeSort = !adaptiveShareSort && sortType > 2 ? 0 : sortType
+  const sortChoices = [
+    t('proxies.page.tooltips.sortDefault'),
+    t('proxies.page.tooltips.sortDelay'),
+    t('proxies.page.tooltips.sortName'),
+    t('proxies.page.adaptive.sortTcpShare'),
+    t('proxies.page.adaptive.sortUdpShare'),
+  ]
+  const applySort = (next: ProxySortType) => {
+    if (!headState.open) onHeadState(groupName, { open: true, sortType: next })
+    else onHeadState(groupName, { sortType: next })
+  }
 
   const { verge } = useVerge()
   const defaultLatencyUrl =
@@ -146,71 +178,113 @@ export const ProxyGroupTools = memo(function ProxyGroupTools(props: Props) {
       }}
     >
       {side === 'right' && textInput}
-      <IconButton
-        size="small"
-        color="inherit"
-        title={t('proxies.page.tooltips.locate')}
-        onClick={(e) => {
-          e.preventDefault()
-          e.stopPropagation()
-          if (!headState.open)
-            // eslint-disable-next-line @eslint-react/dom-no-flush-sync
-            flushSync(() => onHeadState(groupName, { open: true }))
-          onLocation(groupName)
+      {showLocation && (
+        <IconButton
+          size="small"
+          color="inherit"
+          title={t('proxies.page.tooltips.locate')}
+          onClick={(e) => {
+            e.preventDefault()
+            e.stopPropagation()
+            if (!headState.open)
+              // eslint-disable-next-line @eslint-react/dom-no-flush-sync
+              flushSync(() => onHeadState(groupName, { open: true }))
+            onLocation(groupName)
+          }}
+        >
+          <MyLocationRounded fontSize="inherit" />
+        </IconButton>
+      )}
+
+      <Box
+        data-adaptive-group-tests={throughputControl ? '' : undefined}
+        sx={{
+          display: throughputControl ? 'inline-flex' : 'contents',
+          flexShrink: 0,
+          alignItems: 'center',
         }}
       >
-        <MyLocationRounded fontSize="inherit" />
-      </IconButton>
+        <IconButton
+          size="small"
+          color="inherit"
+          title={latencyLabel}
+          aria-label={latencyLabel}
+          sx={contrastLatencyLabel ? { gap: 0.5 } : undefined}
+          onClick={(e) => {
+            e.preventDefault()
+            e.stopPropagation()
+            if (!headState.open)
+              // eslint-disable-next-line @eslint-react/dom-no-flush-sync
+              flushSync(() => onHeadState(groupName, { open: true }))
+            // Remind the user that it is custom test url
+            if (testUrl?.trim() && textState !== 'filter') {
+              onHeadState(groupName, { textState: 'url' })
+            }
+            if (testUrl?.trim() && !isValidUrl(testUrl)) {
+              showNotice.warning('proxies.feedback.warnings.invalidTestUrl')
+              return
+            }
+            onCheckDelay(groupName)
+          }}
+        >
+          <NetworkCheckRounded fontSize="inherit" />
+          {contrastLatencyLabel && (
+            <Box
+              component="span"
+              sx={{
+                display: { xs: 'none', lg: 'inline' },
+                fontSize: '0.75rem',
+                whiteSpace: 'nowrap',
+              }}
+            >
+              {latencyLabel}
+            </Box>
+          )}
+        </IconButton>
+
+        {throughputControl}
+      </Box>
 
       <IconButton
         size="small"
         color="inherit"
-        title={t('proxies.page.tooltips.delayCheck')}
+        title={sortChoices[activeSort]}
+        aria-label={sortChoices[activeSort]}
+        aria-haspopup={adaptiveShareSort ? 'menu' : undefined}
         onClick={(e) => {
           e.preventDefault()
           e.stopPropagation()
-          if (!headState.open)
-            // eslint-disable-next-line @eslint-react/dom-no-flush-sync
-            flushSync(() => onHeadState(groupName, { open: true }))
-          // Remind the user that it is custom test url
-          if (testUrl?.trim() && textState !== 'filter') {
-            onHeadState(groupName, { textState: 'url' })
-          }
-          if (testUrl?.trim() && !isValidUrl(testUrl)) {
-            showNotice.warning('proxies.feedback.warnings.invalidTestUrl')
-            return
-          }
-          onCheckDelay(groupName)
+          if (adaptiveShareSort) setSortAnchor(e.currentTarget)
+          else applySort(((activeSort + 1) % 3) as ProxySortType)
         }}
       >
-        <NetworkCheckRounded fontSize="inherit" />
+        {activeSort !== 1 && activeSort !== 2 && (
+          <SortRounded fontSize="inherit" />
+        )}
+        {activeSort === 1 && <AccessTimeRounded fontSize="inherit" />}
+        {activeSort === 2 && <SortByAlphaRounded fontSize="inherit" />}
       </IconButton>
-
-      <IconButton
-        size="small"
-        color="inherit"
-        title={
-          [
-            t('proxies.page.tooltips.sortDefault'),
-            t('proxies.page.tooltips.sortDelay'),
-            t('proxies.page.tooltips.sortName'),
-          ][sortType]
-        }
-        onClick={(e) => {
-          e.preventDefault()
-          e.stopPropagation()
-          if (!headState.open)
-            // eslint-disable-next-line @eslint-react/dom-no-flush-sync
-            flushSync(() => onHeadState(groupName, { open: true }))
-          onHeadState(groupName, {
-            sortType: ((sortType + 1) % 3) as ProxySortType,
-          })
-        }}
-      >
-        {sortType !== 1 && sortType !== 2 && <SortRounded fontSize="inherit" />}
-        {sortType === 1 && <AccessTimeRounded fontSize="inherit" />}
-        {sortType === 2 && <SortByAlphaRounded fontSize="inherit" />}
-      </IconButton>
+      {adaptiveShareSort && (
+        <Menu
+          anchorEl={sortAnchor}
+          open={Boolean(sortAnchor)}
+          onClose={() => setSortAnchor(null)}
+          onClick={(event) => event.stopPropagation()}
+        >
+          {sortChoices.map((label, index) => (
+            <MenuItem
+              key={label}
+              selected={index === activeSort}
+              onClick={() => {
+                applySort(index as ProxySortType)
+                setSortAnchor(null)
+              }}
+            >
+              {label}
+            </MenuItem>
+          ))}
+        </Menu>
+      )}
 
       <IconButton
         size="small"

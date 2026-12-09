@@ -1,11 +1,19 @@
 import delayManager from '@/services/delay'
+import type { AdaptiveProxyMember } from '@/types/adaptive-proxy'
+import {
+  adaptiveSchedulingShare,
+  compareAdaptiveShare,
+} from '@/types/adaptive-scheduling'
 import { memberDetails } from '@/types/proxy-view'
 import { compareByDelay, DEFAULT_DELAY_TIMEOUT } from '@/utils/delay'
 import { compileStringMatcher } from '@/utils/search-matcher'
 
 import type { ResolvedMemberOccurrence } from './use-render-list'
 
-export type ProxySortType = 0 | 1 | 2
+export type ProxySortType = 0 | 1 | 2 | 3 | 4
+
+export const isAdaptiveShareSort = (type: ProxySortType): type is 3 | 4 =>
+  type === 3 || type === 4
 
 export type ProxySearchState = {
   matchCase?: boolean
@@ -20,9 +28,10 @@ export function filterSort(
   sortType: ProxySortType,
   latencyTimeout?: number,
   searchState?: ProxySearchState,
+  adaptive?: readonly AdaptiveProxyMember[],
 ) {
   const fp = filterProxies(proxies, groupName, filterText, searchState)
-  const sp = sortProxies(fp, groupName, sortType, latencyTimeout)
+  const sp = sortProxies(fp, groupName, sortType, latencyTimeout, adaptive)
   return sp
 }
 
@@ -90,9 +99,32 @@ function sortProxies(
   groupName: string,
   sortType: ProxySortType,
   latencyTimeout?: number,
+  adaptive?: readonly AdaptiveProxyMember[],
 ) {
   if (!proxies) return []
   if (sortType === 0) return proxies
+  if (isAdaptiveShareSort(sortType)) {
+    if (!adaptive) return proxies
+    const transport = sortType === 3 ? 'tcp' : 'udp'
+    const members = new Map(adaptive.map((member) => [member.name, member]))
+    return proxies
+      .map((proxy) => ({
+        proxy,
+        share: adaptiveSchedulingShare(
+          members.get(proxy.member.ref.name),
+          transport,
+          memberDetails(proxy.member)?.udp,
+        ),
+      }))
+      .sort((a, b) =>
+        compareAdaptiveShare(
+          a.share,
+          b.share,
+          a.proxy.memberIndex - b.proxy.memberIndex,
+        ),
+      )
+      .map(({ proxy }) => proxy)
+  }
 
   const effectiveTimeout =
     typeof latencyTimeout === 'number' && latencyTimeout > 0

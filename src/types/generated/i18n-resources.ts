@@ -567,6 +567,42 @@ export interface TranslationResources {
           disconnect: string
           toggleChain: string
         }
+        adaptive: {
+          applied: string
+          apply: string
+          cancel: string
+          cancelled: string
+          classic: string
+          close: string
+          compositeExplanation: string
+          compositeShare: string
+          deepTest: string
+          direction: string
+          download: string
+          failed: string
+          groupBatchBlocked: string
+          groupBatchHint: string
+          groupDeepTest: string
+          groupThroughput: string
+          label: string
+          memberLatency: string
+          memberThroughput: string
+          noData: string
+          notApplied: string
+          pending: string
+          quickLatency: string
+          running: string
+          shareDetails: string
+          skipped: string
+          sortTcpShare: string
+          sortUdpShare: string
+          start: string
+          testSite: string
+          testUrl: string
+          unavailable: string
+          unsupported: string
+          upload: string
+        }
         chain: {
           confirmEnable: string
           connectFailed: string

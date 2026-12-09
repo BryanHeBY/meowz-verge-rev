@@ -14,12 +14,21 @@ import { useTranslation } from 'react-i18next'
 
 import { BaseLoading } from '@/components/base'
 import { useProxyDelayState } from '@/hooks/use-proxy-delay-state'
+import { useAdaptiveGroup } from '@/services/adaptive-proxy'
 import delayManager from '@/services/delay'
+import { isLoadBalanceType } from '@/types/adaptive-proxy'
+import {
+  adaptiveGroupColorScale,
+  adaptiveSchedulingOpacity,
+  adaptiveSchedulingReference,
+} from '@/types/adaptive-scheduling'
 import {
   memberDetails,
   type ProxyGroupView,
   type ResolvedProxyMember,
 } from '@/types/proxy-view'
+
+import { AdaptiveMemberControls } from './adaptive-proxy-controls'
 
 interface Props {
   group: ProxyGroupView
@@ -54,6 +63,13 @@ export const ProxyItem = (props: Props) => {
   const details = memberDetails(member)
   const unresolved = member.kind === 'unresolved'
   const name = member.ref.name
+  const automatic = isLoadBalanceType(group.type)
+  const { data: adaptive } = useAdaptiveGroup(group.name, group.type)
+  const adaptiveMember = adaptive?.members.find((item) => item.name === name)
+  const reference = adaptiveSchedulingReference(adaptiveMember, details?.udp)
+  const colorScale = adaptive
+    ? adaptiveGroupColorScale(adaptive.members).get(name)
+    : undefined
   const type = unresolved ? member.ref.reason : (details?.type ?? '')
   const now = member.kind === 'group' ? member.group.now : undefined
 
@@ -68,14 +84,24 @@ export const ProxyItem = (props: Props) => {
       <ListItemButton
         dense
         disabled={unresolved}
-        selected={!unresolved && selected}
-        onClick={unresolved ? undefined : () => onClick?.(member)}
+        selected={!automatic && !unresolved && selected}
+        role={automatic ? 'group' : undefined}
+        tabIndex={automatic ? -1 : undefined}
+        disableRipple={automatic}
+        onClick={automatic || unresolved ? undefined : () => onClick?.(member)}
         sx={[
           { borderRadius: 1 },
           ({ palette: { mode, primary } }) => {
             const bgcolor = mode === 'light' ? '#ffffff' : '#24252f'
             const selectColor = mode === 'light' ? primary.main : primary.light
             const showDelay = delayValue > 0
+            const rowBackground =
+              (colorScale ?? 0) > 0
+                ? alpha(
+                    primary.main,
+                    adaptiveSchedulingOpacity(colorScale, mode === 'dark'),
+                  )
+                : bgcolor
 
             return {
               '&:hover .the-check': { display: !showDelay ? 'block' : 'none' },
@@ -90,7 +116,14 @@ export const ProxyItem = (props: Props) => {
                     ? alpha(primary.main, 0.15)
                     : alpha(primary.main, 0.35),
               },
-              backgroundColor: bgcolor,
+              backgroundColor: rowBackground,
+              ...(automatic
+                ? {
+                    cursor: 'default',
+                    '&:hover': { backgroundColor: rowBackground },
+                  }
+                : {}),
+
               marginBottom: '8px',
               height: '40px',
             }
@@ -139,30 +172,46 @@ export const ProxyItem = (props: Props) => {
             display: isPreset ? 'none' : '',
           }}
         >
-          {!unresolved && delayValue === -2 && (
-            <Widget>
-              <BaseLoading />
-            </Widget>
+          {adaptive && (
+            <AdaptiveMemberControls
+              group={group.name}
+              canTest={!unresolved && Boolean(adaptiveMember)}
+              delay={delayValue}
+              timeout={timeout}
+              onDelay={onDelay}
+              name={name}
+              reference={reference}
+              colorScale={colorScale}
+            />
           )}
+          {!(adaptive && adaptiveMember) &&
+            !unresolved &&
+            delayValue === -2 && (
+              <Widget>
+                <BaseLoading />
+              </Widget>
+            )}
 
-          {!unresolved && delayValue !== -2 && (
-            <Widget
-              className="the-check"
-              onClick={(e) => {
-                e.preventDefault()
-                e.stopPropagation()
-                void onDelay()
-              }}
-              sx={({ palette }) => ({
-                display: 'none', // hover 时显示
-                ':hover': { bgcolor: alpha(palette.primary.main, 0.15) },
-              })}
-            >
-              {t('shared.actions.check')}
-            </Widget>
-          )}
+          {!(adaptive && adaptiveMember) &&
+            !unresolved &&
+            delayValue !== -2 && (
+              <Widget
+                className="the-check"
+                onClick={(e) => {
+                  e.preventDefault()
+                  e.stopPropagation()
+                  void onDelay()
+                }}
+                sx={({ palette }) => ({
+                  display: 'none', // hover 时显示
+                  ':hover': { bgcolor: alpha(palette.primary.main, 0.15) },
+                })}
+              >
+                {t('shared.actions.check')}
+              </Widget>
+            )}
 
-          {!unresolved && delayValue > 0 && (
+          {!(adaptive && adaptiveMember) && !unresolved && delayValue > 0 && (
             // 显示延迟
             <Widget
               className="the-delay"
@@ -180,13 +229,17 @@ export const ProxyItem = (props: Props) => {
             </Widget>
           )}
 
-          {!unresolved && delayValue !== -2 && delayValue <= 0 && selected && (
-            // 展示已选择的 icon
-            <CheckCircleOutlineRounded
-              className="the-icon"
-              sx={{ fontSize: 16 }}
-            />
-          )}
+          {!(adaptive && adaptiveMember) &&
+            !unresolved &&
+            delayValue !== -2 &&
+            delayValue <= 0 &&
+            selected && (
+              // 展示已选择的 icon
+              <CheckCircleOutlineRounded
+                className="the-icon"
+                sx={{ fontSize: 16 }}
+              />
+            )}
         </ListItemIcon>
       </ListItemButton>
     </ListItem>

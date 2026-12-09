@@ -1,5 +1,24 @@
 {
   "page": {
+    "adaptive": {
+      "label": "Adaptive Load Balance",
+      "classic": "Load Balance",
+      "deepTest": "Deep test",
+      "testUrl": "Speed test URL",
+      "direction": "Direction",
+      "download": "Download",
+      "upload": "Upload",
+      "apply": "Include in observations",
+      "failed": "Speed test failed or was cancelled.",
+      "applied": "Included in observations",
+      "notApplied": "Not included in observations",
+      "unavailable": "Unavailable",
+      "noData": "No data",
+      "cancel": "Cancel test",
+      "close": "Close",
+      "start": "Start",
+      "running": "Testing"
+    },
     "modes": {
       "rule": "Rule",
       "global": "Global",
