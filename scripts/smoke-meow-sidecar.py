@@ -13,6 +13,7 @@ import subprocess
 import tempfile
 import threading
 import time
+from urllib.parse import quote
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 
@@ -23,10 +24,19 @@ class Fixture(BaseHTTPRequestHandler):
             body = json.dumps({"proxies": [{
                 "name": "Fixture node", "type": "socks5", "server": "127.0.0.1", "port": self.server.server_port,
             }]}).encode()
+        if self.path == "/adaptive-payload":
+            body = b"a" * 1048576
         self.send_response(200)
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
-        self.wfile.write(body)
+        if self.path == "/adaptive-payload":
+            # Cross the minimum sample window without using an external speed server.
+            for i in range(0, len(body), 65536):
+                self.wfile.write(body[i:i + 65536])
+                self.wfile.flush()
+                time.sleep(0.027)
+        else:
+            self.wfile.write(body)
 
     def log_message(self, *_args):
         pass
@@ -50,7 +60,7 @@ class UnixConnection(http.client.HTTPConnection):
         self.sock.connect(os.fspath(self.path))
 
 
-def exercise(binary, transport):
+def exercise(binary, transport, adaptive=False):
     control, mixed = free_ports()
     secret = secrets.token_urlsafe(24)
     with tempfile.TemporaryDirectory(prefix="meow-verge-smoke-") as directory, ThreadingHTTPServer(
@@ -76,6 +86,30 @@ def exercise(binary, transport):
             "proxy-groups": [{"name": "Choice", "type": "select", "proxies": ["DIRECT", "REJECT"]}],
             "rules": ["IP-CIDR,127.0.0.0/8,Choice,no-resolve", "MATCH,REJECT"],
         }
+        if adaptive:
+            profile["proxies"] = [
+                {"name": "Route A", "type": "direct"},
+                {"name": "Route B", "type": "direct"},
+            ]
+            profile["proxy-groups"].extend([
+                {
+                    "name": "调度+组",
+                    "type": "load-balance",
+                    "strategy": "adaptive",
+                    "proxies": ["Route A", "Route B"],
+                    "interval": 0,
+                    "url": f"{fixture}/target",
+                    "adaptive": {"member-weights": {"Route A": 3, "Route B": 1}},
+                },
+                {
+                    "name": "Classic",
+                    "type": "load-balance",
+                    "strategy": "round-robin",
+                    "proxies": ["Route A", "Route B"],
+                    "interval": 0,
+                    "url": f"{fixture}/target",
+                },
+            ])
         token_path = profile_dir / "controller-secret"
         with os.fdopen(os.open(token_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w") as token_file:
             token_file.write(secret)
@@ -157,6 +191,27 @@ def exercise(binary, transport):
                         time.sleep(0.1)
                 assert version["meta"] is True and version.get("version"), version
                 request("GET", "/version", 401, authenticated=False)
+                if adaptive:
+                    group = f"/group/{quote('调度+组', safe='')}/adaptive"
+                    request("GET", group, 401, authenticated=False)
+                    request("GET", "/group/Classic/adaptive", 400)
+                    current = {
+                        member["name"]: member
+                        for member in request("GET", group, 200)["members"]
+                    }
+                    assert set(current) == {"Route A", "Route B"}, current
+                    assert current["Route A"]["share"] > current["Route B"]["share"], current
+                    assert all("udpShare" in member for member in current.values()), current
+                    parameters = {
+                        "member": "Route A",
+                        "url": f"{fixture}/adaptive-payload",
+                        "direction": "download",
+                    }
+                    for apply in (False, True):
+                        result = request("POST", group + "/speed-test", 200, {**parameters, "apply": apply})
+                        assert result["bytes"] == 1048576 and result["elapsedMs"] >= 200, result
+                        assert result["applied"] is apply and result["mbps"] > 0, result
+                    print(f"Meow {version['version']} ({transport}): adaptive shares and applied/isolated probes passed")
                 websocket_snapshot("/traffic", authenticated=False)
                 ws_traffic = websocket_snapshot("/traffic")
                 assert {"up", "down", "upTotal", "downTotal"} <= ws_traffic.keys(), ws_traffic
@@ -221,5 +276,6 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("meow", type=Path, help="path to the actual bundled Meow sidecar")
     parser.add_argument("--controller", choices=("http", "unix"), default="http")
+    parser.add_argument("--adaptive", action="store_true", help="verify adaptive endpoints with MeowZ 1.4+")
     args = parser.parse_args()
-    exercise(args.meow.resolve(strict=True), args.controller)
+    exercise(args.meow.resolve(strict=True), args.controller, args.adaptive)

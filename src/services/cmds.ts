@@ -178,6 +178,24 @@ export async function measureProxyDelay(
   return commands.measureProxyDelay(proxyName, testUrl, timeout, providerName)
 }
 
+export async function getAdaptiveGroup(group: string) {
+  return commands.getAdaptiveGroup(group)
+}
+
+export async function measureAdaptiveProxy(
+  group: string,
+  member: string,
+  url: string,
+  direction: 'download' | 'upload',
+  apply: boolean,
+) {
+  return commands.measureAdaptiveProxy(group, member, url, direction, apply)
+}
+
+export async function cancelAdaptiveProbe(group: string) {
+  return commands.cancelAdaptiveProbe(group)
+}
+
 export async function getProxyView(): Promise<ProxyViewV1> {
   const view = await commands.getProxyView()
   if (view.schemaVersion !== 1) {

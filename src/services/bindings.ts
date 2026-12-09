@@ -74,6 +74,26 @@ export const commands = {
       timeout,
       providerName,
     }),
+  getAdaptiveGroup: (groupName: string) =>
+    __TAURI_INVOKE<AdaptiveGroupStatus | null>('get_adaptive_group', {
+      groupName,
+    }),
+  measureAdaptiveProxy: (
+    groupName: string,
+    member: string,
+    url: string,
+    direction: AdaptiveProbeDirection,
+    apply: boolean,
+  ) =>
+    __TAURI_INVOKE<AdaptiveProbeResult>('measure_adaptive_proxy', {
+      groupName,
+      member,
+      url,
+      direction,
+      apply,
+    }),
+  cancelAdaptiveProbe: (groupName: string) =>
+    __TAURI_INVOKE<null>('cancel_adaptive_probe', { groupName }),
   getRuntimeYaml: () => __TAURI_INVOKE<string>('get_runtime_yaml'),
   getRuntimeLogs: () => __TAURI_INVOKE<RuntimeLogs>('get_runtime_logs'),
   getRuntimeProxyChainConfig: (proxyChainExitNode: string) =>
@@ -201,6 +221,31 @@ export const commands = {
 }
 
 /* Types */
+export type AdaptiveGroupStatus = {
+  members: AdaptiveMemberStatus[]
+}
+
+export type AdaptiveMemberStatus = {
+  name: string
+  weight: number | null
+  available: boolean
+  share: number | null
+  udpAvailable: boolean
+  udpShare: number | null
+  cooldownRemainingMs: number
+}
+
+export type AdaptiveProbeDirection = 'download' | 'upload'
+
+export type AdaptiveProbeResult = {
+  bytes: number
+  elapsedMs: number | null
+  setupMs: number | null
+  mbps: number | null
+  timeLimited: boolean
+  applied: boolean
+}
+
 export type AutoProxy = {
   enable: boolean
   url: string
